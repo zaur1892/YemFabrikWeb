@@ -1,0 +1,3 @@
+SELECT        TOP (20) *
+FROM            Anbar
+ORDER BY id DESC

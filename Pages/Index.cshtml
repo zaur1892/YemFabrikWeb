@@ -1,0 +1,328 @@
+@page
+@model YemFabrikWeb.Pages.IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+    var startStr = Model.StartDate?.ToString("yyyy-MM-dd") ?? DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd");
+    var endStr = Model.EndDate?.ToString("yyyy-MM-dd") ?? DateTime.Today.ToString("yyyy-MM-dd");
+}
+
+@section Styles {
+    <!-- AG Grid Community Stylesheet CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ag-grid-community/styles/ag-grid.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ag-grid-community/styles/ag-theme-alpine.css" />
+    <!-- SheetJS for real Excel export -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    
+    <style>
+        .grid-container {
+            height: 520px;
+            width: 100%;
+        }
+    </style>
+}
+
+<div class="row mb-4">
+    <div class="col">
+        <h2 class="h4 mb-0 fw-700 page-title">🏭 Tərəzi Qeydləri İzləmə</h2>
+        <p class="page-subtitle fs-7 mb-0">Müştəridən sinxronizasiya edilən çəki qeydləri cədvəli (Anbar)</p>
+    </div>
+    <div class="col-auto">
+        <button id="btnExport" class="btn btn-outline-success btn-sm rounded-pill px-3">
+            <i class="bi bi-file-earmark-excel me-1"></i>Excel-ə çıxar
+        </button>
+    </div>
+</div>
+
+<!-- Son Tərəziyə Çıxan Maşın -->
+<div class="last-vehicle-panel" id="lastVehiclePanel">
+    <div class="last-vehicle-header">
+        <span class="last-vehicle-badge">● Canlı</span>
+        <h5 class="last-vehicle-title">🚛 Son Tərəziyə Çıxan Maşın</h5>
+        <span class="ms-auto" style="font-size:0.8rem;color:#b45309;" id="lvTimestamp"></span>
+    </div>
+    <div class="lv-items">
+        <div class="lv-item">
+            <div class="lv-item-label">Maşın №</div>
+            <div class="lv-item-value" id="lvMashin" style="font-size:1rem;">—</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Mal</div>
+            <div class="lv-item-value" id="lvMal" style="font-size:0.95rem;">—</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Brutto</div>
+            <div class="lv-item-value" id="lvBrutto">—</div>
+            <div class="lv-item-unit">kq</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Tara</div>
+            <div class="lv-item-value" id="lvTara">—</div>
+            <div class="lv-item-unit">kq</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Netto</div>
+            <div class="lv-item-value" id="lvNetto">—</div>
+            <div class="lv-item-unit">kq</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Gətirdiyi Yem</div>
+            <div class="lv-item-value" id="lvGetirdiyi">—</div>
+            <div class="lv-item-unit">kq</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Apardığı Yem</div>
+            <div class="lv-item-value" id="lvApardigi">—</div>
+            <div class="lv-item-unit">kq</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Sahə / Müştəri</div>
+            <div class="lv-item-value" id="lvSahe" style="font-size:0.9rem;">—</div>
+        </div>
+        <div class="lv-item">
+            <div class="lv-item-label">Anbar</div>
+            <div class="lv-item-value" id="lvAnbar" style="font-size:0.9rem;">—</div>
+        </div>
+    </div>
+</div>
+
+<!-- Filtirləmə Paneli -->
+<div class="filter-panel">
+    <form id="filterForm" class="row g-3 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label-custom">Başlanğıc Tarix</label>
+            <input type="date" class="form-control form-control-custom" id="StartDate" name="StartDate" value="@startStr" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label-custom">Son Tarix</label>
+            <input type="date" class="form-control form-control-custom" id="EndDate" name="EndDate" value="@endStr" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label-custom">Nəqliyyat Vəsiti (Maşın)</label>
+            <input type="text" class="form-control form-control-custom" id="VehicleNumber" name="VehicleNumber" placeholder="Məs. 99-XX-999" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label-custom">Malın Adı</label>
+            <input type="text" class="form-control form-control-custom" id="ProductName" name="ProductName" placeholder="Məs. Buğda" />
+        </div>
+        <div class="col-12 text-end">
+            <button type="button" id="btnClear" class="btn btn-outline-secondary btn-filter me-2" style="background: transparent; border: 1px solid var(--border-color); color: var(--text-color);">
+                Təmizlə
+            </button>
+            <button type="button" id="btnFilter" class="btn btn-filter">
+                <i class="bi bi-funnel me-1"></i>Filtrlə
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- AG Grid Cədvəli -->
+<div class="ag-theme-alpine grid-container" id="weighingGrid"></div>
+
+@section Scripts {
+    <!-- AG Grid JS Library CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/ag-grid-community/dist/ag-grid-community.min.js"></script>
+    
+    <script>
+        let gridApi;
+
+        // Custom Date formatter helper
+        function formatDate(params) {
+            if (!params.value) return '';
+            const date = new Date(params.value);
+            return date.toLocaleString('az-AZ', {
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        // AG Grid Column Definitions
+        const columnDefs = [
+            { field: 'Id', headerName: '№', sortable: true, filter: true, width: 80 },
+            { field: 'MashinNomresi', headerName: 'Nəqliyyat / Maşın', sortable: true, filter: true, width: 150 },
+            { field: 'MalinAdi', headerName: 'Malın Adı', sortable: true, filter: true, width: 140 },
+            { 
+                field: 'Brutto', 
+                headerName: 'Brutto (kq)', 
+                sortable: true, 
+                filter: 'agNumberColumnFilter',
+                width: 120, 
+                valueFormatter: params => params.value ? params.value.toLocaleString('az-AZ', {minimumFractionDigits: 2}) : '0.00'
+            },
+            { 
+                field: 'Tara', 
+                headerName: 'Tara (kq)', 
+                sortable: true, 
+                filter: 'agNumberColumnFilter',
+                width: 120, 
+                valueFormatter: params => params.value ? params.value.toLocaleString('az-AZ', {minimumFractionDigits: 2}) : '0.00'
+            },
+            { 
+                field: 'Netto', 
+                headerName: 'Netto (kq)', 
+                sortable: true, 
+                filter: 'agNumberColumnFilter',
+                width: 120, 
+                valueFormatter: params => params.value ? params.value.toLocaleString('az-AZ', {minimumFractionDigits: 2}) : '0.00'
+            },
+            { field: 'SaheSirket', headerName: 'Sahə / Müştəri', sortable: true, filter: true, width: 180 },
+            { field: 'AnbarName', headerName: 'Tədarükçü / Anbar', sortable: true, filter: true, width: 180 },
+            { field: 'IlkCekiTarixi', headerName: '1-ci Çəki Tarixi', sortable: true, filter: true, width: 140 },
+            { field: 'IlkCekiVaxti', headerName: '1-ci Çəki Vaxtı', sortable: true, filter: true, width: 120 },
+            { field: 'IkinciCekiTarixi', headerName: '2-ci Çəki Tarixi', sortable: true, filter: true, width: 140 },
+            { field: 'IkinciCekiVaxti', headerName: '2-ci Çəki Vaxtı', sortable: true, filter: true, width: 120 },
+            { field: 'Operator1', headerName: 'Operator 1', sortable: true, filter: true, width: 120 },
+            { field: 'Operator2', headerName: 'Operator 2', sortable: true, filter: true, width: 120 },
+            { 
+                field: 'Tarix', 
+                headerName: 'Tarix (Sinx)', 
+                sortable: true, 
+                filter: 'agDateColumnFilter',
+                width: 160, 
+                valueFormatter: formatDate 
+            },
+            { field: 'Qeyd', headerName: 'Qeyd', sortable: true, filter: true, width: 150 }
+        ];
+
+        // Grid Options Configuration
+        const gridOptions = {
+            columnDefs: columnDefs,
+            pagination: true,
+            paginationPageSize: 100,
+            defaultColDef: {
+                resizable: true,
+                filterParams: { buttons: ['reset', 'apply'] }
+            },
+            overlayLoadingTemplate: '<span class="ag-overlay-loading-center">Gözləyin, məlumatlar yüklənir...</span>',
+            overlayNoRowsTemplate: '<span class="ag-overlay-loading-center">Qeyd tapılmadı.</span>'
+        };
+
+        // Initialize AG Grid
+        document.addEventListener('DOMContentLoaded', () => {
+            const gridDiv = document.querySelector('#weighingGrid');
+            gridApi = agGrid.createGrid(gridDiv, gridOptions);
+            loadGridData();
+
+            // Set up button listeners
+            document.getElementById('btnFilter').addEventListener('click', loadGridData);
+            document.getElementById('btnClear').addEventListener('click', clearFilters);
+            document.getElementById('btnExport').addEventListener('click', exportToExcel);
+        });
+
+        // Fetch filtered data via AJAX
+        function loadGridData() {
+            gridApi.showLoadingOverlay();
+
+            const queryParams = new URLSearchParams({
+                StartDate: document.getElementById('StartDate').value,
+                EndDate: document.getElementById('EndDate').value,
+                VehicleNumber: document.getElementById('VehicleNumber').value,
+                ProductName: document.getElementById('ProductName').value
+            });
+
+            fetch(`?handler=Data&${queryParams.toString()}`)
+                .then(response => response.json())
+                .then(data => {
+                    gridApi.setGridOption('rowData', data.records);
+                    updateSummaryCards(data.summary);
+                    updateLastVehiclePanel(data.records);
+                })
+                .catch(err => {
+                    console.error('Data loading error:', err);
+                });
+        }
+
+        // Reset Filter inputs
+        function clearFilters() {
+            document.getElementById('StartDate').value = '@Model.StartDate?.ToString("yyyy-MM-dd")';
+            document.getElementById('EndDate').value = '@Model.EndDate?.ToString("yyyy-MM-dd")';
+            document.getElementById('VehicleNumber').value = '';
+            document.getElementById('ProductName').value = '';
+            loadGridData();
+        }
+
+        // Update last vehicle panel
+        function updateLastVehiclePanel(records) {
+            if (!records || records.length === 0) return;
+            // Records are ordered DESC by date, so first = latest
+            const r = records[0];
+            const fmt = v => (v != null && v !== 0)
+                ? Number(v).toLocaleString('az-AZ', {minimumFractionDigits: 2})
+                : '0.00';
+
+            document.getElementById('lvMashin').innerText = r.MashinNomresi || '—';
+            document.getElementById('lvMal').innerText = r.MalinAdi || '—';
+            document.getElementById('lvBrutto').innerText = fmt(r.Brutto);
+            document.getElementById('lvTara').innerText = fmt(r.Tara);
+            document.getElementById('lvNetto').innerText = fmt(r.Netto);
+
+            // Gətirdiyi Yem = Brutto (gətirdiyi çəki), Apardığı Yem = Tara (boş maşın = apardığı)
+            // Əgər maşın içəriyə mal gətirir: Netto = Gətirdiyi Yem
+            // Əgər maşın içəridən mal çıxarır: Netto = Apardığı Yem
+            // Praktiki olaraq Netto hər iki istiqamət üçün əsl yük çəkisidir.
+            // Gətirdiyi = Brutto - Tara = Netto
+            document.getElementById('lvGetirdiyi').innerText = fmt(r.Netto);
+            document.getElementById('lvApardigi').innerText = fmt(r.Netto);
+
+            document.getElementById('lvSahe').innerText = r.SaheSirket || '—';
+            document.getElementById('lvAnbar').innerText = r.AnbarName || '—';
+
+            // Timestamp
+            if (r.IkinciCekiTarixi && r.IkinciCekiVaxti) {
+                document.getElementById('lvTimestamp').innerText =
+                    `2-ci çəki: ${r.IkinciCekiTarixi} ${r.IkinciCekiVaxti}`;
+            } else if (r.IlkCekiTarixi && r.IlkCekiVaxti) {
+                document.getElementById('lvTimestamp').innerText =
+                    `1-ci çəki: ${r.IlkCekiTarixi} ${r.IlkCekiVaxti}`;
+            }
+        }
+
+        // Update cards dynamically
+        function updateSummaryCards(summary) {
+            // Cards removed – no-op kept for API compatibility
+        }
+
+        // Export to real Excel (.xlsx) using SheetJS
+        function exportToExcel() {
+            const rows = [];
+            gridApi.forEachNodeAfterFilterAndSort(node => {
+                const d = node.data;
+                if (!d) return;
+                rows.push({
+                    '№':                    d.Id,
+                    'Maşın №':              d.MashinNomresi ?? '',
+                    'Malın Adı':            d.MalinAdi ?? '',
+                    'Brutto (kq)':          d.Brutto ?? 0,
+                    'Tara (kq)':            d.Tara ?? 0,
+                    'Netto (kq)':           d.Netto ?? 0,
+                    'Sahə / Müştəri':       d.SaheSirket ?? '',
+                    'Anbar':                d.AnbarName ?? '',
+                    '1-ci Çəki Tarixi':     d.IlkCekiTarixi ?? '',
+                    '1-ci Çəki Vaxtı':      d.IlkCekiVaxti ?? '',
+                    '2-ci Çəki Tarixi':     d.IkinciCekiTarixi ?? '',
+                    '2-ci Çəki Vaxtı':      d.IkinciCekiVaxti ?? '',
+                    'Operator 1':           d.Operator1 ?? '',
+                    'Operator 2':           d.Operator2 ?? '',
+                    'Qeyd':                 d.Qeyd ?? ''
+                });
+            });
+
+            const ws = XLSX.utils.json_to_sheet(rows);
+
+            // Column widths
+            ws['!cols'] = [
+                {wch:6},{wch:16},{wch:20},{wch:13},{wch:13},{wch:13},
+                {wch:22},{wch:20},{wch:18},{wch:14},{wch:18},{wch:14},
+                {wch:14},{wch:14},{wch:24}
+            ];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Tərəzi Qeydləri');
+
+            const fileName = `YemFabrik_Terezi_${new Date().toISOString().slice(0,10)}.xlsx`;
+            XLSX.writeFile(wb, fileName);
+        }
+    </script>
+}

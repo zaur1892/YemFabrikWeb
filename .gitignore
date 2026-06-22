@@ -1,0 +1,15 @@
+## .NET / ASP.NET Core
+bin/
+obj/
+*.user
+*.suo
+
+## Visual Studio
+.vs/
+
+## Secrets / config overrides
+appsettings.Development.json
+
+## OS
+Thumbs.db
+.DS_Store
